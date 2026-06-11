@@ -70,6 +70,10 @@ import {
   actionZoomOut,
 } from "../actions/actionCanvas";
 
+import { TextEditorAutocomplete } from "./textEditorAutocomplete";
+
+import "./textEditorAutocomplete.scss";
+
 import type { ParsedDataTranferList } from "../clipboard";
 
 import type App from "../components/App";
@@ -234,6 +238,9 @@ export const textWysiwyg = ({
     x: number;
     y: number;
   } | null = null;
+
+  // word-autocomplete dropdown (instantiated once `editable` exists)
+  let autocomplete: TextEditorAutocomplete | null = null;
 
   const textPropertiesUpdated = (
     updatedTextElement: ExcalidrawTextElement,
@@ -421,6 +428,9 @@ export const textWysiwyg = ({
 
       app.scene.mutateElement(updatedTextElement, { x: coordX, y: coordY });
     }
+
+    // keep the suggestions dropdown anchored to the (re)positioned editor
+    autocomplete?.reposition();
   };
 
   const editable = document.createElement("textarea");
@@ -460,6 +470,7 @@ export const textWysiwyg = ({
     boxSizing: "content-box",
   });
   editable.value = element.originalText;
+  autocomplete = new TextEditorAutocomplete(editable, app, id);
   updateWysiwygStyle();
 
   const getCaretIndexFromInitialSceneCoords = () => {
@@ -623,10 +634,15 @@ export const textWysiwyg = ({
         editable.selectionEnd = selectionStart;
       }
       onChange(editable.value);
+      autocomplete?.onInput();
     };
   }
 
   editable.onkeydown = (event) => {
+    // let the suggestions dropdown consume navigation/accept keys first
+    if (autocomplete?.onKeyDown(event)) {
+      return;
+    }
     if (!event.shiftKey && actionZoomIn.keyTest(event)) {
       event.preventDefault();
       app.actionManager.executeAction(actionZoomIn);
@@ -843,6 +859,9 @@ export const textWysiwyg = ({
     editable.onblur = null;
     editable.oninput = null;
     editable.onkeydown = null;
+
+    autocomplete?.destroy();
+    autocomplete = null;
 
     if (observer) {
       observer.disconnect();

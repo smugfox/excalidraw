@@ -1962,3 +1962,125 @@ describe("textWysiwyg", () => {
     });
   });
 });
+
+describe("textWysiwyg - word autocomplete", () => {
+  const { h } = window;
+
+  const AUTOCOMPLETE_SELECTOR = ".excalidraw-autocomplete";
+  const ITEM_SELECTOR = ".excalidraw-autocomplete__item";
+
+  const getDropdown = () =>
+    document.querySelector(AUTOCOMPLETE_SELECTOR) as HTMLElement | null;
+
+  const getItems = () =>
+    Array.from(document.querySelectorAll(ITEM_SELECTOR)).map(
+      (el) => (el as HTMLElement).innerText || el.textContent || "",
+    );
+
+  const isDropdownVisible = () => {
+    const dropdown = getDropdown();
+    return !!dropdown && dropdown.style.visibility !== "hidden";
+  };
+
+  // type `value` into the editor with the caret placed at the end and fire the
+  // input event the editor listens to
+  const typeInto = (editor: HTMLTextAreaElement, value: string) => {
+    fireEvent.change(editor, { target: { value } });
+    editor.setSelectionRange(value.length, value.length);
+    fireEvent.input(editor);
+  };
+
+  // dictionary source element + an empty element we'll actually edit
+  const setupEditing = async (dictionaryText: string) => {
+    const source = API.createElement({
+      type: "text",
+      text: dictionaryText,
+      x: 0,
+      y: 0,
+    });
+    const target = API.createElement({
+      type: "text",
+      text: "",
+      x: 0,
+      y: 200,
+      width: 100,
+      height: 25,
+    });
+    API.setElements([source, target]);
+    UI.clickTool("selection");
+    mouse.doubleClickAt(target.x + 10, target.y + 10);
+    return getTextEditor();
+  };
+
+  beforeEach(async () => {
+    await render(<Excalidraw handleKeyboardGlobally={true} />);
+    API.setElements([]);
+  });
+
+  it("suggests words from other text elements on the canvas", async () => {
+    const editor = await setupEditing("Database Datacenter Network");
+
+    typeInto(editor, "Dat");
+
+    expect(isDropdownVisible()).toBe(true);
+    const items = getItems();
+    expect(items).toContain("Database");
+    expect(items).toContain("Datacenter");
+    expect(items).not.toContain("Network");
+  });
+
+  it("does not suggest until at least two characters are typed", async () => {
+    const editor = await setupEditing("Database");
+
+    typeInto(editor, "D");
+    expect(isDropdownVisible()).toBe(false);
+
+    typeInto(editor, "Da");
+    expect(isDropdownVisible()).toBe(true);
+  });
+
+  it("accepts the active suggestion on Enter and completes the word", async () => {
+    const editor = await setupEditing("Database Datacenter");
+
+    typeInto(editor, "Dat");
+    expect(isDropdownVisible()).toBe(true);
+
+    fireEvent.keyDown(editor, { key: KEYS.ENTER });
+
+    // shorter match ("Database") is ranked first
+    expect(editor.value).toBe("Database");
+    expect(isDropdownVisible()).toBe(false);
+  });
+
+  it("navigates suggestions with arrow keys before accepting", async () => {
+    const editor = await setupEditing("Database Datacenter");
+
+    typeInto(editor, "Dat");
+    fireEvent.keyDown(editor, { key: KEYS.ARROW_DOWN });
+    fireEvent.keyDown(editor, { key: KEYS.TAB });
+
+    expect(editor.value).toBe("Datacenter");
+  });
+
+  it("closes the dropdown on Escape without exiting the editor", async () => {
+    const editor = await setupEditing("Database");
+
+    typeInto(editor, "Dat");
+    expect(isDropdownVisible()).toBe(true);
+
+    fireEvent.keyDown(editor, { key: KEYS.ESCAPE });
+
+    expect(isDropdownVisible()).toBe(false);
+    // editor remains open (Escape was consumed by autocomplete)
+    expect(h.state.editingTextElement).not.toBeNull();
+  });
+
+  it("only completes the word at the caret, preserving the rest of the text", async () => {
+    const editor = await setupEditing("Database");
+
+    typeInto(editor, "my Dat");
+    fireEvent.keyDown(editor, { key: KEYS.ENTER });
+
+    expect(editor.value).toBe("my Database");
+  });
+});
